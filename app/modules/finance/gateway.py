@@ -54,7 +54,8 @@ class ManualGateway:
 
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
         """Expect a hex HMAC-SHA256 of the raw body, keyed with PAYMENT_WEBHOOK_SECRET."""
-        if not signature:
+        # No secret configured: refuse everything rather than accept an empty-key signature.
+        if not signature or not settings.PAYMENT_WEBHOOK_SECRET:
             return False
         expected = hmac.new(settings.PAYMENT_WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, signature)

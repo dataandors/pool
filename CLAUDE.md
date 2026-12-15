@@ -17,7 +17,7 @@ The platform is Windows. `bulk/` is the Python **3.15** venv; it ignores itself,
 source bulk/Scripts/activate     # Git Bash
 ```
 
-Copy `.env.example` to `.env` and fill in the placeholders before running anything that touches the database or Supabase.
+Configuration lives in **`app/.env`** (gitignored). Copy `app/.env.example` to it and fill in the placeholders before running anything. `config.py` finds the file by absolute path, so it works from any working directory, and real environment variables override it. `app/core/config.py` has no defaults for secrets or connection details. Importing the app fails with a list of what to fix if a required value is missing or still holds a `<placeholder>`. Tests get dummy values from `tests/conftest.py`.
 
 ## Commands
 

@@ -174,3 +174,57 @@ def test_user_read_flattens_roles() -> None:
     read = UserRead.from_user(user)
     assert read.roles == [RoleName.BUYER, RoleName.SELLER]
     assert read.email == "a@example.com"
+
+
+# ---- Configuration ---------------------------------------------------------------------
+def test_settings_reject_placeholders_and_missing_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+    from tests.conftest import TEST_ENV
+
+    for name in TEST_ENV:  # environment variables would hide the file's values
+        monkeypatch.delenv(name)
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file="app/.env.example")
+    message = str(exc.value)
+    assert "SUPABASE_URL still holds a placeholder" in message
+    assert "DB_PASSWORD still holds a placeholder" in message
+
+
+def test_settings_need_db_parts_unless_both_urls_are_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+
+    for name in ("DB_HOST", "DB_USER", "DB_PASSWORD"):
+        monkeypatch.delenv(name)
+    with pytest.raises(ValidationError, match="DB_HOST is required"):
+        Settings(_env_file=None)
+
+    url = "postgresql+asyncpg://u:p@db:5432/postgres"
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", url)
+    assert Settings(_env_file=None).database_url == url
+
+
+def test_settings_strip_trailing_slash(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+
+    monkeypatch.setenv("SUPABASE_URL", "https://abc.supabase.co/")
+    assert Settings(_env_file=None).supabase_issuer == "https://abc.supabase.co/auth/v1"
+
+
+def test_webhook_refuses_everything_without_a_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.modules.finance.gateway import ManualGateway
+
+    monkeypatch.setattr(settings, "PAYMENT_WEBHOOK_SECRET", "")
+    body = b"{}"
+    empty_key_signature = hmac.new(b"", body, hashlib.sha256).hexdigest()
+    assert not ManualGateway().verify_webhook(body, empty_key_signature)
+
+
+def test_webhook_secret_required_only_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+
+    monkeypatch.delenv("PAYMENT_WEBHOOK_SECRET")
+    assert Settings(_env_file=None).PAYMENT_WEBHOOK_SECRET == ""
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    with pytest.raises(ValidationError, match="PAYMENT_WEBHOOK_SECRET is required in production"):
+        Settings(_env_file=None)

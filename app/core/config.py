@@ -1,20 +1,33 @@
-"""Application settings, loaded from environment variables and `.env`.
+"""Application settings, loaded from environment variables and `app/.env`.
 
-Every value that differs between environments lives here. Copy `.env.example`
-to `.env` and fill in the placeholders.
+Every value that differs between environments lives here. Copy
+`app/.env.example` to `app/.env` and replace each <placeholder> with the real
+value. The file is found by its absolute path, so uvicorn, Alembic and the CLI
+read it from any working directory; real environment variables override it.
+Settings
+without a default must come from the environment: the app refuses to start
+while one is missing or still holds a <placeholder>.
 """
 
+import re
 from functools import lru_cache
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Self
 from urllib.parse import quote_plus
 
-from pydantic import Field, computed_field
+from pydantic import Field, ValidationError, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# app/.env: the directory above this file (app/core -> app).
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+# Matches the markers used in app/.env.example, such as <project-ref> or <database-password>.
+_PLACEHOLDER = re.compile(r"<[a-z0-9][a-z0-9-]*>", re.IGNORECASE)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -28,10 +41,10 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     CORS_ORIGINS: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
-    # ---- Supabase project ----------------------------------------------
-    SUPABASE_URL: str = "https://<project-ref>.supabase.co"
-    SUPABASE_ANON_KEY: str = "<supabase-anon-key>"
-    SUPABASE_SERVICE_ROLE_KEY: str = "<supabase-service-role-key>"
+    # ---- Supabase project (required; Project Settings -> API) -------------
+    SUPABASE_URL: str  # https://<project-ref>.supabase.co
+    SUPABASE_ANON_KEY: str
+    SUPABASE_SERVICE_ROLE_KEY: str
     # Legacy HS256 JWT secret. Leave empty to verify tokens with the
     # project's asymmetric signing keys (JWKS) instead.
     SUPABASE_JWT_SECRET: str = ""
@@ -41,11 +54,12 @@ class Settings(BaseSettings):
     MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024
 
     # ---- Database: Supabase connection pooler (Supavisor) ---------------
+    # Required unless both DATABASE_URL and MIGRATION_DATABASE_URL are set.
     # Pooler host looks like aws-0-<region>.pooler.supabase.com.
     # Pooler user is "postgres.<project-ref>".
-    DB_HOST: str = "aws-0-<region>.pooler.supabase.com"
-    DB_USER: str = "postgres.<project-ref>"
-    DB_PASSWORD: str = "<database-password>"
+    DB_HOST: str = ""
+    DB_USER: str = ""
+    DB_PASSWORD: str = ""
     DB_NAME: str = "postgres"
     # "transaction" -> port 6543 (best for the API: many short connections).
     # "session"     -> port 5432 (needed for migrations and long sessions).
@@ -75,8 +89,8 @@ class Settings(BaseSettings):
     # "manual" records payments and expects a webhook or finance staff to
     # confirm them. Add a real provider in app/modules/finance/gateway.py.
     PAYMENT_PROVIDER: str = "manual"
-    PAYMENT_PROVIDER_SECRET_KEY: str = "<payment-provider-secret-key>"
-    PAYMENT_WEBHOOK_SECRET: str = "<payment-webhook-secret>"
+    PAYMENT_PROVIDER_SECRET_KEY: str = ""  # required once PAYMENT_PROVIDER is not "manual"
+    PAYMENT_WEBHOOK_SECRET: str = ""  # signs payment webhooks; required in production
     PAYMENT_CALLBACK_URL: str = "http://localhost:3000/payments/callback"
 
     # ---- Admin security ---------------------------------------------------
@@ -84,6 +98,36 @@ class Settings(BaseSettings):
     ADMIN_IP_ALLOWLIST_ENABLED: bool = True
     # Trust X-Forwarded-For (set true only behind a proxy you control).
     TRUST_FORWARDED_FOR: bool = False
+
+    @field_validator("SUPABASE_URL")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _check_required_values(self) -> Self:
+        problems: list[str] = []
+
+        # Values copied from .env.example but never filled in.
+        for name, value in self:
+            if isinstance(value, str) and _PLACEHOLDER.search(value):
+                problems.append(f"{name} still holds a placeholder ({_PLACEHOLDER.search(value).group()})")
+
+        if not (self.DATABASE_URL and self.MIGRATION_DATABASE_URL):
+            for name in ("DB_HOST", "DB_USER", "DB_PASSWORD"):
+                if not getattr(self, name):
+                    problems.append(f"{name} is required unless DATABASE_URL and MIGRATION_DATABASE_URL are both set")
+
+        # Optional while developing: without it the payment webhook rejects every call.
+        if not self.PAYMENT_WEBHOOK_SECRET and self.ENVIRONMENT == "production":
+            problems.append("PAYMENT_WEBHOOK_SECRET is required in production")
+
+        if self.PAYMENT_PROVIDER != "manual" and not self.PAYMENT_PROVIDER_SECRET_KEY:
+            problems.append("PAYMENT_PROVIDER_SECRET_KEY is required when PAYMENT_PROVIDER is not 'manual'")
+
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
 
     def _build_url(self, port: int) -> str:
         return (
@@ -107,16 +151,28 @@ class Settings(BaseSettings):
 
     @property
     def supabase_jwks_url(self) -> str:
-        return f"{self.SUPABASE_URL.rstrip('/')}/auth/v1/.well-known/jwks.json"
+        return f"{self.SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 
     @property
     def supabase_issuer(self) -> str:
-        return f"{self.SUPABASE_URL.rstrip('/')}/auth/v1"
+        return f"{self.SUPABASE_URL}/auth/v1"
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    try:
+        return Settings()  # type: ignore[call-arg]  # required values come from the environment
+    except ValidationError as exc:
+        lines: list[str] = []
+        for error in exc.errors():
+            if error["loc"]:  # a single field: missing or wrong type
+                lines.append(f"{error['loc'][0]}: {error['msg']}")
+            else:  # problems found by _check_required_values
+                lines.extend(error["msg"].removeprefix("Value error, ").split("; "))
+        details = "\n".join(f"  - {line}" for line in lines)
+        raise RuntimeError(
+            f"Invalid configuration. Set these in {ENV_FILE} (copy app/.env.example and replace every <placeholder>):\n{details}"
+        ) from None
 
 
 settings = get_settings()
