@@ -18,4 +18,6 @@ The application structure is planned to go as follows :
 3. with all the modules highlighted above also create specific database configuration, migration process for alembic migration.
 4. Note also that superbase auth.user will be used as the main table for user credentials stores and will have a foreign key to a users table on the account schema that will created when running the migration process.
 5. setup all the database configuration files required, we will be using supabase pooler and create placeholders for the configuration parameters that will be required for the DB connections.
-6. 
+6. also create the main.py file and also setup the route gateway that will be use for the api endpoint of all the modules
+
+Ask me any further query if you need information at any point to complete the task set out in this steps
