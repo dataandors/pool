@@ -1,0 +1,25 @@
+[project]
+name = "bulkito"
+version = "0.1.0"
+description = "API for a bulk and solo buying marketplace"
+requires-python = ">=3.15"
+
+[tool.ruff]
+line-length = 130
+target-version = "py314"
+extend-exclude = ["bulk", "alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
+ignore = [
+    "B008",   # FastAPI uses calls in parameter defaults (Depends, Query, File)
+    "RUF012", # class-level mutable defaults are fine on SQLAlchemy/Pydantic models
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+known-third-party = ["alembic"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
