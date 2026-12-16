@@ -7,7 +7,7 @@ from fastapi import APIRouter, status
 
 from app.common.dependencies import DbSession, PaginationDep
 from app.common.schemas import Page
-from app.modules.account.dependencies import AdminUser, CurrentUser, FinanceUser
+from app.modules.account.dependencies import AdAdminUser, AdminUser, CurrentUser, FinanceUser
 from app.modules.business.dependencies import MANAGE_ROLES, require_business_role
 from app.modules.configuration.models import SubscriptionStatus
 from app.modules.configuration.schemas import (
@@ -109,12 +109,12 @@ async def list_promo_periods(db: DbSession, include_inactive: bool = False) -> l
 
 
 @router.post("/promo-periods", response_model=PromoPeriodRead, status_code=status.HTTP_201_CREATED)
-async def create_promo_period(data: PromoPeriodCreate, _: AdminUser, db: DbSession) -> PromoPeriodRead:
+async def create_promo_period(data: PromoPeriodCreate, _: AdAdminUser, db: DbSession) -> PromoPeriodRead:
     return PromoPeriodRead.model_validate(await ConfigurationService(db).create_promo_period(data))
 
 
 @router.patch("/promo-periods/{period_id}", response_model=PromoPeriodRead)
-async def update_promo_period(period_id: uuid.UUID, data: PromoPeriodUpdate, _: AdminUser, db: DbSession) -> PromoPeriodRead:
+async def update_promo_period(period_id: uuid.UUID, data: PromoPeriodUpdate, _: AdAdminUser, db: DbSession) -> PromoPeriodRead:
     return PromoPeriodRead.model_validate(await ConfigurationService(db).update_promo_period(period_id, data))
 
 

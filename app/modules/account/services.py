@@ -96,7 +96,7 @@ class AccountService:
             user = User(id=user_id, email=email, **extra)
             self.session.add(user)
             await self.session.flush()
-            await self.roles.create(user_id=user_id, role=RoleName.BUYER)
+            await self.roles.grant(user_id, RoleName.BUYER)
             await self.session.refresh(user, attribute_names=["roles"])
         return user
 
@@ -105,7 +105,7 @@ class AccountService:
         if user is None:
             meta = payload.user_metadata
             user = await self.ensure_profile(
-                payload.sub, payload.email, full_name=meta.get("full_name"), phone=meta.get("phone") or payload.phone
+                payload.sub, payload.email, first_name=meta.get("first_name"), last_name=meta.get("last_name")
             )
             await self.session.commit()
         return user
@@ -117,11 +117,11 @@ class AccountService:
 
     # ---- Auth --------------------------------------------------------------
     async def sign_up(self, data: SignUpRequest) -> SignUpResponse:
-        result = await supabase.sign_up(data.email, data.password, {"full_name": data.full_name, "phone": data.phone})
+        result = await supabase.sign_up(data.email, data.password, {"first_name": data.first_name, "last_name": data.last_name})
         # With email confirmation on, Supabase returns the user alone; otherwise a session.
         auth_user = result.get("user") or result
         user_id = uuid.UUID(auth_user["id"])
-        await self.ensure_profile(user_id, data.email, full_name=data.full_name, phone=data.phone)
+        await self.ensure_profile(user_id, data.email, first_name=data.first_name, last_name=data.last_name)
         await self.session.commit()
         session = self._token_response(result) if result.get("access_token") else None
         return SignUpResponse(user_id=user_id, email=data.email, session=session)
@@ -137,7 +137,6 @@ class AccountService:
         payload = decode_access_token(tokens.access_token)
         user = await self.ensure_profile(payload.sub, payload.email)
         now = datetime.now(UTC)
-        user.last_login_at = now
 
         if payload.session_id:
             existing = await self.sessions.get_by(auth_session_id=payload.session_id)

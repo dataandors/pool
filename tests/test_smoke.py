@@ -164,15 +164,23 @@ def test_money_rounding() -> None:
 
 
 def test_user_read_flattens_roles() -> None:
-    from datetime import UTC, datetime
+    from datetime import UTC, datetime, timedelta
 
-    from app.modules.account.models import RoleName, User, UserRole, UserStatus
+    from app.modules.account.models import Role, RoleName, User, UserRole, UserStatus
     from app.modules.account.schemas import UserRead
 
-    user = User(id=uuid.uuid4(), email="a@example.com", status=UserStatus.ACTIVE, created_at=datetime.now(UTC))
-    user.roles = [UserRole(role=RoleName.SELLER), UserRole(role=RoleName.BUYER)]
+    def grant(name: RoleName, expires_at: datetime | None = None) -> UserRole:
+        return UserRole(role=Role(name=name), expires_at=expires_at)
+
+    now = datetime.now(UTC)
+    user = User(id=uuid.uuid4(), email="a@example.com", status=UserStatus.ACTIVE, registered_at=now)
+    user.roles = [
+        grant(RoleName.SELLER_OWNER),
+        grant(RoleName.BUYER),
+        grant(RoleName.FINANCE, expires_at=now - timedelta(days=1)),  # expired: not held
+    ]
     read = UserRead.from_user(user)
-    assert read.roles == [RoleName.BUYER, RoleName.SELLER]
+    assert read.roles == [RoleName.BUYER, RoleName.SELLER_OWNER]
     assert read.email == "a@example.com"
 
 

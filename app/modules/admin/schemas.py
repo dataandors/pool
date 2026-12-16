@@ -19,6 +19,7 @@ class OptionalReasonBody(BaseModel):
 
 class RoleGrant(BaseModel):
     role: RoleName
+    expires_at: datetime | None = Field(default=None, description="Leave empty for a grant that does not expire")
 
 
 class AuditLogRead(ORMModel):

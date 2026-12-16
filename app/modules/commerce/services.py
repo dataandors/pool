@@ -56,7 +56,7 @@ from app.modules.slot.models import AllocationStatus
 from app.modules.slot.repository import AllocationRepository
 from app.modules.slot.services import SlotService
 
-_STAFF_ROLES = ADMIN_ROLES | {RoleName.MODERATOR, RoleName.FINANCE}
+_STAFF_ROLES = ADMIN_ROLES | {RoleName.FINANCE}
 
 
 class CommerceService:

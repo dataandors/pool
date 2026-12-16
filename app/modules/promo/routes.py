@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query, status
 
 from app.common.dependencies import DbSession, PaginationDep
 from app.common.schemas import Page
-from app.modules.account.dependencies import CurrentUser, ModeratorUser
+from app.modules.account.dependencies import AdAdminUser, CurrentUser
 from app.modules.business.dependencies import require_business_role
 from app.modules.promo.models import PromoPlacement, PromoStatus
 from app.modules.promo.schemas import (
@@ -47,7 +47,7 @@ async def business_promos(
 
 @router.get("/moderation", response_model=Page[PromoRead])
 async def moderation_queue(
-    _: ModeratorUser, db: DbSession, page: PaginationDep, status_filter: PromoStatus = PromoStatus.PENDING_REVIEW
+    _: AdAdminUser, db: DbSession, page: PaginationDep, status_filter: PromoStatus = PromoStatus.PENDING_REVIEW
 ) -> Page[PromoRead]:
     repo = PromoService(db).promos
     items = await repo.list(offset=page.offset, limit=page.limit, status=status_filter)
@@ -84,5 +84,5 @@ async def cancel_promo(promo_id: uuid.UUID, data: PromoCancel, user: CurrentUser
 
 
 @router.post("/{promo_id}/moderate", response_model=PromoRead)
-async def moderate_promo(promo_id: uuid.UUID, data: PromoModerate, moderator: ModeratorUser, db: DbSession) -> PromoRead:
+async def moderate_promo(promo_id: uuid.UUID, data: PromoModerate, moderator: AdAdminUser, db: DbSession) -> PromoRead:
     return PromoRead.model_validate(await PromoService(db).moderate(promo_id, data, moderator))

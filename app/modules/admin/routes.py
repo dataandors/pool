@@ -80,7 +80,7 @@ async def unlock_user(user_id: uuid.UUID, data: OptionalReasonBody, admin: Admin
 
 @router.post("/users/{user_id}/roles", response_model=UserRead)
 async def grant_role(user_id: uuid.UUID, data: RoleGrant, admin: Admin, db: DbSession, request: Request) -> UserRead:
-    return UserRead.from_user(await AdminService(db, request).grant_role(user_id, data.role, admin))
+    return UserRead.from_user(await AdminService(db, request).grant_role(user_id, data.role, admin, data.expires_at))
 
 
 @router.delete("/users/{user_id}/roles/{role}", response_model=UserRead)

@@ -1,0 +1,15 @@
+
+I regenerated the 0001 migration from the current models, with no database connection, and admin stays. I didn't run it against a database.
+
+- Only the account tables changed. Every table outside the account schema comes out identical to the old file. The file is still revision 0001, under the same filename.
+- What's new: roles, user_roles (now pointing at roles.role_key), permissions, role_permissions, buyer_contacts and businesses, plus the reworked users table.
+- Schema statements kept: the migration still creates the nine schemas first, and the downgrade drops all of them except account, because alembic_version lives there.
+- Checked: printing the SQL without a database (alembic upgrade head --sql) gives the 40 tables plus alembic_version, and the downgrade SQL drops all 40. 0001 is the only head, and all 24 tests pass.
+
+When you're ready, run these in order:
+bulk/Scripts/alembic.exe upgrade head
+bulk/Scripts/python.exe -m app.cli seed-roles
+bulk/Scripts/python.exe -m app.cli grant-role <your email> super_admin
+seed-roles has to run before anyone signs up, because sign-up needs the buyer role row. I could put the seven roles into the migration itself so they're created with the tables, if you'd like.
+
+I generated the file with a script, since there's no database to compare against: C:\Users\user\AppData\Local\Temp\claude\s\115635266102\scratchpad\gen_0001.py. It's in a temporary folder that can be cleared, so ask if you want it kept in the repo. Nothing is committed.

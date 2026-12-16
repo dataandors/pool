@@ -79,7 +79,6 @@ class AdminService:
             raise ConflictError(f"User is already {status.value}")
         previous = target.status
         target.status = status
-        target.status_reason = reason
         if status == UserStatus.ACTIVE:
             await supabase.admin_set_ban(target.id, "none")
         else:
@@ -90,13 +89,19 @@ class AdminService:
         await self.session.refresh(target)
         return target
 
-    async def grant_role(self, user_id: uuid.UUID, role: RoleName, actor: User) -> User:
+    async def grant_role(self, user_id: uuid.UUID, role: RoleName, actor: User, expires_at: datetime | None = None) -> User:
         self._check_role_authority(role, actor)
         target = await self.users.get_or_404(user_id)
         if role in target.role_names:
             raise ConflictError(f"User already has the {role.value} role")
-        await self.roles.create(user_id=target.id, role=role, granted_by=actor.id)
-        await self._audit(actor, "role.grant", "user", target.id, role=role.value)
+        # An expired grant of the same role is renewed rather than duplicated.
+        grant = await self.roles.get_grant(target.id, role)
+        if grant is not None:
+            grant.granted_by, grant.expires_at = actor.id, expires_at
+        else:
+            await self.roles.grant(target.id, role, granted_by=actor.id, expires_at=expires_at)
+        details = {"role": role.value} | ({"expires_at": expires_at.isoformat()} if expires_at else {})
+        await self._audit(actor, "role.grant", "user", target.id, **details)
         await self.session.commit()
         await self.session.refresh(target, attribute_names=["roles"])
         return target
@@ -104,7 +109,7 @@ class AdminService:
     async def revoke_role(self, user_id: uuid.UUID, role: RoleName, actor: User) -> User:
         self._check_role_authority(role, actor)
         target = await self._target_user(user_id, actor)
-        grant: UserRole | None = await self.roles.get_by(user_id=target.id, role=role)
+        grant: UserRole | None = await self.roles.get_grant(target.id, role)
         if grant is None:
             raise NotFoundError(f"User does not have the {role.value} role")
         await self.roles.delete(grant)

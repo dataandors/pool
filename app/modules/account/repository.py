@@ -5,9 +5,15 @@ from sqlalchemy import func, or_, select, update
 
 from app.common.repository import BaseRepository
 from app.modules.account.models import (
+    SYSTEM_ROLES,
+    AccountBusiness,
+    BuyerContact,
     LoginEvent,
     Notification,
+    Permission,
+    Role,
     RoleName,
+    RolePermission,
     User,
     UserRole,
     UserSession,
@@ -34,18 +40,74 @@ class UserRepository(BaseRepository[User]):
         stmt = select(User)
         if query:
             like = f"%{query}%"
-            stmt = stmt.where(or_(User.email.ilike(like), User.full_name.ilike(like), User.phone.ilike(like)))
+            stmt = stmt.where(or_(User.email.ilike(like), User.first_name.ilike(like), User.last_name.ilike(like)))
         if status:
             stmt = stmt.where(User.status == status)
         if role:
-            stmt = stmt.where(User.roles.any(UserRole.role == role))
+            stmt = stmt.where(User.roles.any(UserRole.role.has(Role.name == role)))
         total = (await self.session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-        rows = (await self.session.execute(stmt.order_by(User.created_at.desc()).offset(offset).limit(limit))).scalars().all()
+        rows = (await self.session.execute(stmt.order_by(User.registered_at.desc()).offset(offset).limit(limit))).scalars().all()
         return list(rows), total
+
+
+class BuyerContactRepository(BaseRepository[BuyerContact]):
+    model = BuyerContact
+
+
+class RoleRepository(BaseRepository[Role]):
+    model = Role
+
+    async def get_by_name(self, name: RoleName) -> Role:
+        """The role row for `name`; a missing system role means the roles were never seeded."""
+        role = await self.get_by(name=name)
+        if role is None:
+            raise RuntimeError(f"Role {name.value} is missing; run `python -m app.cli seed-roles`")
+        return role
+
+    async def seed_system_roles(self) -> list[RoleName]:
+        """Insert any missing SYSTEM_ROLES (does not commit). Returns the names added."""
+        existing = set((await self.session.execute(select(Role.name))).scalars().all())
+        added = [name for name in SYSTEM_ROLES if name not in existing]
+        for name in added:
+            scope, requires_mfa = SYSTEM_ROLES[name]
+            self.session.add(Role(name=name, scope_type=scope, requires_mfa=requires_mfa))
+        await self.flush()
+        return added
 
 
 class UserRoleRepository(BaseRepository[UserRole]):
     model = UserRole
+
+    async def get_grant(self, user_id: uuid.UUID, name: RoleName) -> UserRole | None:
+        stmt = select(UserRole).join(Role).where(UserRole.user_id == user_id, Role.name == name)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def grant(
+        self,
+        user_id: uuid.UUID,
+        name: RoleName,
+        *,
+        granted_by: uuid.UUID | None = None,
+        expires_at: datetime | None = None,
+    ) -> UserRole:
+        """Grant `name` to the user, or return the existing grant (does not commit)."""
+        existing = await self.get_grant(user_id, name)
+        if existing is not None:
+            return existing
+        role = await RoleRepository(self.session).get_by_name(name)
+        return await self.create(user_id=user_id, role_key=role.role_key, granted_by=granted_by, expires_at=expires_at)
+
+
+class PermissionRepository(BaseRepository[Permission]):
+    model = Permission
+
+
+class RolePermissionRepository(BaseRepository[RolePermission]):
+    model = RolePermission
+
+
+class AccountBusinessRepository(BaseRepository[AccountBusiness]):
+    model = AccountBusiness
 
 
 class SessionRepository(BaseRepository[UserSession]):

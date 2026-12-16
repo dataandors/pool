@@ -76,8 +76,7 @@ class BusinessService:
             business.status = BusinessStatus.ACTIVE
             business.verified_at = now
             roles = UserRoleRepository(self.session)
-            if await roles.get_by(user_id=application.applicant_id, role=RoleName.SELLER) is None:
-                await roles.create(user_id=application.applicant_id, role=RoleName.SELLER, granted_by=reviewer.id)
+            await roles.grant(application.applicant_id, RoleName.SELLER_OWNER, granted_by=reviewer.id)
         elif review.status == ApplicationStatus.REJECTED:
             business.status = BusinessStatus.REJECTED
             business.status_reason = review.note
