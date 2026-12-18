@@ -9,15 +9,18 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import supabase
-from app.core.exceptions import AppError, NotFoundError
+from app.core.exceptions import AppError, BadRequestError, NotFoundError
 from app.core.security import TokenPayload, decode_access_token
 from app.modules.account.models import (
+    BusinessProfile,
     Notification,
     NotificationChannel,
+    ProfileStatus,
     RoleName,
     User,
 )
 from app.modules.account.repository import (
+    BusinessProfileRepository,
     LoginEventRepository,
     NotificationRepository,
     SessionRepository,
@@ -25,6 +28,8 @@ from app.modules.account.repository import (
     UserRoleRepository,
 )
 from app.modules.account.schemas import (
+    BusinessProfileCreate,
+    BusinessProfileReview,
     LoginRequest,
     SignUpRequest,
     SignUpResponse,
@@ -216,3 +221,53 @@ class AccountService:
             expires_in=result.get("expires_in", 3600),
             user_id=uuid.UUID(result["user"]["id"]),
         )
+
+
+class BusinessProfileService:
+    """A seller enters the details of a business; an admin approves or rejects them.
+
+    The route guards who may call each method (the seller role must already be
+    approved before details can be submitted).
+    """
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.profiles = BusinessProfileRepository(session)
+
+    async def submit(self, user: User, data: BusinessProfileCreate) -> BusinessProfile:
+        profile = await self.profiles.create(user_id=user.id, **data.model_dump())
+        await self.session.commit()
+        return profile
+
+    async def get_own(self, profile_id: uuid.UUID, user: User) -> BusinessProfile:
+        profile = await self.profiles.get(profile_id)
+        if profile is None or profile.user_id != user.id:
+            raise NotFoundError("Business profile not found")
+        return profile
+
+    async def list_profiles(
+        self, *, offset: int, limit: int, user_id: uuid.UUID | None = None, status: ProfileStatus | None = None
+    ) -> tuple[list[BusinessProfile], int]:
+        items = await self.profiles.list(
+            offset=offset, limit=limit, order_by=BusinessProfile.entry_date.desc(), user_id=user_id, status=status
+        )
+        return list(items), await self.profiles.count(user_id=user_id, status=status)
+
+    async def review(self, profile_id: uuid.UUID, review: BusinessProfileReview, reviewer: User) -> BusinessProfile:
+        profile = await self.profiles.get_for_update(profile_id)
+        if profile is None:
+            raise NotFoundError("Business profile not found")
+        if profile.status != ProfileStatus.PENDING:
+            raise BadRequestError("This business profile has already been decided")
+        rejected = review.status == ProfileStatus.REJECTED
+        profile = await self.profiles.update(
+            profile,
+            {
+                "status": review.status,
+                "reviewed_by": reviewer.id,
+                "reviewed_at": datetime.now(UTC),
+                "rejection_reason": review.rejection_reason.strip() if rejected else None,
+            },
+        )
+        await self.session.commit()
+        return profile

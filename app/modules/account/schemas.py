@@ -1,16 +1,18 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
-from pydantic import BaseModel, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, EmailStr, Field, PastDate, StringConstraints, model_validator
 
 from app.common.schemas import ORMModel
 from app.modules.account.models import (
     AccountBusinessStatus,
+    BusinessClass,
     BusinessType,
     NotificationChannel,
     PermissionKind,
     PermissionScope,
+    ProfileStatus,
     RoleName,
     RoleScope,
     User,
@@ -203,6 +205,86 @@ class AccountBusinessRead(ORMModel):
     status: AccountBusinessStatus
     created_at: datetime
     updated_at: datetime
+
+
+# ---- Business profiles -----------------------------------------------------
+BusinessName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+RegistrationNumber = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=100)]
+BusinessPhone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9][0-9 \-]{5,30}$")]
+Country = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{2}$")]
+AddressLine = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
+class BusinessProfileCreate(BaseModel):
+    business_name: BusinessName
+    business_type: BusinessType
+    business_class: BusinessClass
+    registration_number: RegistrationNumber | None = None
+    registration_date: PastDate
+    tax_id: str | None = Field(default=None, max_length=100)
+    email: EmailStr | None = None
+    phone_number: BusinessPhone = Field(examples=["+234 801 234 5678"])
+    country: Country = Field(examples=["NG"], description="ISO 3166-1 alpha-2")
+    state: Name
+    lga: Name | None = Field(default=None, description="Local government area")
+    postcode: str | None = Field(default=None, max_length=20)
+    address_line_1: AddressLine
+    address_line_2: str | None = Field(default=None, max_length=255)
+
+
+class BusinessProfileUpdate(BaseModel):
+    business_name: BusinessName | None = None
+    business_type: BusinessType | None = None
+    business_class: BusinessClass | None = None
+    registration_number: RegistrationNumber | None = None
+    registration_date: PastDate | None = None
+    tax_id: str | None = Field(default=None, max_length=100)
+    email: EmailStr | None = None
+    phone_number: BusinessPhone | None = None
+    country: Country | None = None
+    state: Name | None = None
+    lga: Name | None = None
+    postcode: str | None = Field(default=None, max_length=20)
+    address_line_1: AddressLine | None = None
+    address_line_2: str | None = Field(default=None, max_length=255)
+
+
+class BusinessProfileReview(BaseModel):
+    status: ProfileStatus = Field(description="approved or rejected")
+    rejection_reason: str | None = None
+
+    @model_validator(mode="after")
+    def check_decision(self) -> BusinessProfileReview:
+        if self.status == ProfileStatus.PENDING:
+            raise ValueError("Choose approved or rejected")
+        if self.status == ProfileStatus.REJECTED and not (self.rejection_reason or "").strip():
+            raise ValueError("Give a reason for the rejection")
+        return self
+
+
+class BusinessProfileRead(ORMModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    business_name: str
+    business_type: BusinessType
+    business_class: BusinessClass
+    registration_number: str | None
+    registration_date: date
+    tax_id: str | None
+    email: str | None
+    phone_number: str
+    country: str
+    state: str
+    lga: str | None
+    postcode: str | None
+    address_line_1: str
+    address_line_2: str | None
+    status: ProfileStatus
+    reviewed_by: uuid.UUID | None
+    reviewed_at: datetime | None
+    rejection_reason: str | None
+    entry_date: datetime
+    last_updated_date: datetime
 
 
 # ---- Sessions and notifications ------------------------------------------

@@ -1,4 +1,6 @@
 
+
+Section 1 :
 Just to be clear again, account module in app/modeule/account is where user authentication,authorisation, user management, session management will take place.
 
 1. The model/schema already provided with the framework generated will have to be reworked based on below instructions
@@ -19,3 +21,21 @@ Just to be clear again, account module in app/modeule/account is where user auth
    follow th details provided above and create the model and schema appropriate for these tables describe above, ask me further questions where necessary or when not cleared enough.
 
 Ensure Pydantic methodology is used for the table objects. Do not run the alembic migration now just create the schema/model and make necessary correction in all the libtaries where they have been references, if the scjema structure created is been references in any other module remove them to avoid confusions
+
+Section 2 :
+In this section 2 of my prompt instruction I will like to create a table for the Business profiles, just as highlight in the instrcuctions provided below
+
+1. we need to have some further details about business registering on the platform to sell their goods, we need a business profile table with the following attributes, this table will only be populated when the business application has been approved and this table will hold the application information with a staus field of approved or rejected, the attribute will be as follows, it will have FK to the user table and that will be start of business application before the user is giving sellers role in the user_role table
+ i. id uuid thats the id of the business
+ ii. business type
+ iii. business registration date
+ iv.  business class (Sole owner, Limited,Enterprise,group)
+ v.   Country
+ vi.  state
+ vii. lga
+ iix. address line 1
+ ix.  address line 2
+ x.   approval flag
+ xi.  user_id [FK to the users table of user that entered the application]
+ xii. entry_date
+ xiii last updated date 

@@ -1,12 +1,23 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Depends, Request, status
 
 from app.common.dependencies import DbSession, PaginationDep
 from app.common.schemas import Page
 from app.core.request import get_client_ip, get_user_agent
-from app.modules.account.dependencies import AccessToken, CurrentUser, TokenPayloadDep
+from app.modules.account.dependencies import (
+    AccessToken,
+    AdminUser,
+    CurrentUser,
+    TokenPayloadDep,
+    require_roles,
+)
+from app.modules.account.models import ProfileStatus, RoleName, User
 from app.modules.account.schemas import (
+    BusinessProfileCreate,
+    BusinessProfileRead,
+    BusinessProfileReview,
     LoginEventRead,
     LoginRequest,
     NotificationRead,
@@ -18,9 +29,11 @@ from app.modules.account.schemas import (
     UserRead,
     UserUpdate,
 )
-from app.modules.account.services import AccountService
+from app.modules.account.services import AccountService, BusinessProfileService
 
 router = APIRouter()
+
+SellerOwner = Annotated[User, Depends(require_roles(RoleName.SELLER_OWNER))]
 
 
 # ---- Auth ---------------------------------------------------------------
@@ -87,3 +100,35 @@ async def list_notifications(user: CurrentUser, db: DbSession, page: PaginationD
 @router.post("/me/notifications/{notification_id}/read", response_model=NotificationRead)
 async def mark_notification_read(notification_id: uuid.UUID, user: CurrentUser, db: DbSession) -> NotificationRead:
     return NotificationRead.model_validate(await AccountService(db).mark_notification_read(user, notification_id))
+
+
+# ---- Business profiles ------------------------------------------------------
+@router.post("/me/business-profiles", response_model=BusinessProfileRead, status_code=status.HTTP_201_CREATED)
+async def submit_business_profile(data: BusinessProfileCreate, user: SellerOwner, db: DbSession) -> BusinessProfileRead:
+    return BusinessProfileRead.model_validate(await BusinessProfileService(db).submit(user, data))
+
+
+@router.get("/me/business-profiles", response_model=Page[BusinessProfileRead])
+async def my_business_profiles(user: CurrentUser, db: DbSession, page: PaginationDep) -> Page[BusinessProfileRead]:
+    items, total = await BusinessProfileService(db).list_profiles(offset=page.offset, limit=page.limit, user_id=user.id)
+    return Page(items=[BusinessProfileRead.model_validate(i) for i in items], total=total, **page.model_dump())
+
+
+@router.get("/me/business-profiles/{profile_id}", response_model=BusinessProfileRead)
+async def my_business_profile(profile_id: uuid.UUID, user: CurrentUser, db: DbSession) -> BusinessProfileRead:
+    return BusinessProfileRead.model_validate(await BusinessProfileService(db).get_own(profile_id, user))
+
+
+@router.get("/business-profiles", response_model=Page[BusinessProfileRead])
+async def list_business_profiles(
+    _: AdminUser, db: DbSession, page: PaginationDep, status_filter: ProfileStatus | None = None
+) -> Page[BusinessProfileRead]:
+    items, total = await BusinessProfileService(db).list_profiles(offset=page.offset, limit=page.limit, status=status_filter)
+    return Page(items=[BusinessProfileRead.model_validate(i) for i in items], total=total, **page.model_dump())
+
+
+@router.post("/business-profiles/{profile_id}/review", response_model=BusinessProfileRead)
+async def review_business_profile(
+    profile_id: uuid.UUID, review: BusinessProfileReview, reviewer: AdminUser, db: DbSession
+) -> BusinessProfileRead:
+    return BusinessProfileRead.model_validate(await BusinessProfileService(db).review(profile_id, review, reviewer))

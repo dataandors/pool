@@ -7,6 +7,7 @@ from app.common.repository import BaseRepository
 from app.modules.account.models import (
     SYSTEM_ROLES,
     AccountBusiness,
+    BusinessProfile,
     BuyerContact,
     LoginEvent,
     Notification,
@@ -108,6 +109,14 @@ class RolePermissionRepository(BaseRepository[RolePermission]):
 
 class AccountBusinessRepository(BaseRepository[AccountBusiness]):
     model = AccountBusiness
+
+
+class BusinessProfileRepository(BaseRepository[BusinessProfile]):
+    model = BusinessProfile
+
+    async def get_for_update(self, profile_id: uuid.UUID) -> BusinessProfile | None:
+        """Lock the row, so two reviewers cannot both decide it."""
+        return await self.session.get(BusinessProfile, profile_id, with_for_update=True)
 
 
 class SessionRepository(BaseRepository[UserSession]):

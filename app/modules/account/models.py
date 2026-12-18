@@ -6,15 +6,17 @@
 - roles, user_roles: which roles exist and who holds them.
 - permissions, role_permissions: what each role may do, and within what limits.
 - businesses: a slim record of a business (goods or services) and its status.
+- business_profiles: the details of a seller's business, entered after the seller
+  role is approved, and whether those details were approved.
 - sessions, login_events, notifications: session tracking and login alerts.
 """
 
 import enum
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -75,6 +77,21 @@ class AccountBusinessStatus(enum.StrEnum):
     ACTIVE = "active"
     SUSPENDED = "suspended"
     CLOSED = "closed"
+
+
+class BusinessClass(enum.StrEnum):
+    """The legal form of a business."""
+
+    SOLE_OWNER = "sole_owner"
+    LIMITED = "limited"
+    ENTERPRISE = "enterprise"
+    GROUP = "group"
+
+
+class ProfileStatus(enum.StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
 
 
 class NotificationChannel(enum.StrEnum):
@@ -235,6 +252,55 @@ class AccountBusiness(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=AccountBusinessStatus.PENDING,
         server_default=AccountBusinessStatus.PENDING.value,
         nullable=False,
+    )
+
+
+class BusinessProfile(UUIDPrimaryKeyMixin, Base):
+    """The details of one business; its id identifies the business. A user may
+    have several. status is the approval flag."""
+
+    __tablename__ = "business_profiles"
+    __table_args__ = (
+        # A rejected profile does not hold on to its number, so it can be sent again.
+        Index(
+            "uq_business_profiles_registration_number",
+            "registration_number",
+            unique=True,
+            postgresql_where=text("status <> 'rejected'"),
+        ),
+        {"schema": SCHEMA_ACCOUNT},
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{SCHEMA_ACCOUNT}.users.id", ondelete="RESTRICT"), index=True, nullable=False
+    )
+    business_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    business_type: Mapped[BusinessType] = mapped_column(enum_column(BusinessType), nullable=False)
+    business_class: Mapped[BusinessClass] = mapped_column(enum_column(BusinessClass), nullable=False)
+    registration_number: Mapped[str | None] = mapped_column(String(100))
+    registration_date: Mapped[date] = mapped_column(Date, nullable=False)
+    tax_id: Mapped[str | None] = mapped_column(String(100))
+    email: Mapped[str | None] = mapped_column(String(320))
+    phone_number: Mapped[str] = mapped_column(String(32), nullable=False)
+    country: Mapped[str] = mapped_column(String(2), nullable=False)  # ISO 3166-1 alpha-2
+    state: Mapped[str] = mapped_column(String(100), nullable=False)
+    lga: Mapped[str | None] = mapped_column(String(100))  # local government area
+    postcode: Mapped[str | None] = mapped_column(String(20))
+    address_line_1: Mapped[str] = mapped_column(String(255), nullable=False)
+    address_line_2: Mapped[str | None] = mapped_column(String(255))
+    status: Mapped[ProfileStatus] = mapped_column(
+        enum_column(ProfileStatus),
+        default=ProfileStatus.PENDING,
+        server_default=ProfileStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA_ACCOUNT}.users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejection_reason: Mapped[str | None] = mapped_column(Text)
+    entry_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_updated_date: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
 
